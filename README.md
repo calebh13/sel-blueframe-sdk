@@ -18,18 +18,22 @@ Sprint 4 tested three ways of wrapping the Go client (ctypes, cffi, and a gRPC s
 
 In Sprint 5 the C# client was not available yet, so the Go bridge stayed as the working SDK and was hardened so it recovers from its own crash. A Python.NET spike with a stand-in C# class measured what the C# path will look like, and the team CI pipeline runs on every push. See the [Sprint 5 report](Sprints/Sprint_5/Sprint_Report.md).
 
+Sprint 6 was the final sprint. The SDK moved onto SEL's C# client through Python.NET with the same Python API, and the Go bridge became the default transport for SEL's Go client. The SDK was tested against a real Signal Hub, on a Blueframe device, and on Windows x86_64 and Linux aarch64, gained credential handling and permission checks, and was packaged and signed as a Blueframe application. The SDK repository was handed over to SEL, and the client trained on it at the final review. See the [Sprint 6 report](Sprints/Sprint_6/Sprint_Report.md), the [User Manual](docs/Sprint6/01_User_Manual.md), and the [Final Report](Reports/03_Final_Report.pdf).
+
 ## Installation
 
 ### Prerequisites
 
 SEL Blueframe Field SDK is required to develop for Blueframe off-site. The Vanguard SDK is required to develop on-site.
 
-The Python SDK prototype also needs the following.
+The Python SDK also needs the following.
 
-* Python 3.12
-* Go 1.25 or newer
-* gcc, only for the ctypes and cffi transports
-* Access to the team's private SignalHub client repository, since the client is SEL Confidential
+* git
+* Python 3.12 (3.10 and 3.13 also tested)
+* Go 1.25 or newer, to build the bridge
+* .NET 10 runtime and SEL's C# SignalHub client, for the C# transport
+* gcc, only for the frozen ctypes and cffi transports
+* Read access to SEL's SDK repository, since the client is SEL Confidential
 
 The COMTRADE code in `code/` needs Go 1.21 or newer. The Python.NET spike in `code/pythonnet-spike` needs Python 3.10 to 3.13 and the .NET 10 SDK. The VS Code extension in `code/extension` needs Node.js, VS Code, Docker, and the Dev Containers extension.
 
@@ -40,11 +44,28 @@ The COMTRADE code in `code/` needs Go 1.21 or newer. The Python.NET spike in `co
 * **cffi** loads the Go shared library for the cffi transport.
 * **pytest** and **pytest-timeout** run the test suite and stop tests that hang.
 * **@vscode/vsce** packages the VS Code extension.
-* **pythonnet** loads the .NET runtime into Python and calls C# classes for the Python.NET spike.
+* **pythonnet** loads the .NET runtime into Python and calls SEL's C# client in the C# transport, and the stand-in class in the Python.NET spike.
+* **Blueframe Field SDK** (from SEL) builds, packages, and signs Blueframe applications.
 
 ### Installation Steps
 
-The Python SDK and its build steps are in SEL's private repository because the client is SEL Confidential. They are in the [user guide](docs/Sprint5/01_User_Guide.md) for people with access.
+The Python SDK and its build steps are in SEL's repository because the client is SEL Confidential. With access, install it like this (full steps, Windows commands, and troubleshooting are in the [User Manual](docs/Sprint6/01_User_Manual.md)).
+
+```bash
+git clone <sel-sdk-repo-url> gosignals
+cd gosignals/pysdk
+python3 -m venv .venv
+.venv/bin/pip install numpy grpcio protobuf pythonnet
+./build.sh bridge testhub
+export PYTHONPATH=$PWD/python
+./build/testhub   # in its own terminal; note the hub= port it prints
+```
+
+There is no seed data. The fake Signal Hub starts empty, and the publish and subscribe example loads its own 600 samples.
+
+```bash
+.venv/bin/python ../../sel-blueframe-sdk/docs/Sprint5/examples/pubsub_example.py <hub-port>
+```
 
 The public parts of this repo install like this, from a fresh clone on Linux. The same commands work on Windows with `.venv\Scripts\python` in place of `.venv/bin/python`.
 
@@ -75,7 +96,7 @@ cd ../..
 
 ## Functionality
 
-**Python SDK prototype.** An engineer's script connects to Signal Hub, publishes a signal, and reads it back without touching Go.
+**Python SDK.** An engineer's script connects to Signal Hub, publishes a signal, and reads it back without touching Go.
 
 ```python
 import numpy as np
@@ -92,7 +113,7 @@ with gs.connect("127.0.0.1", 49000, name="relay-study", transport="bridge") as h
     last = hub.previous_sample(va, lookback=30)
 ```
 
-Timestamps are int64 nanoseconds. Errors from the Go client come back as `gs.GoSignalsError`.
+Timestamps are int64 nanoseconds. Errors come back as Python exceptions such as `gs.GoSignalsError`. The same script runs on SEL's C# client by changing only the `transport` argument. With `auto_restart=True`, a crashed bridge restarts and subscriptions resume from the last timestamp. The [User Manual](docs/Sprint6/01_User_Manual.md) walks through publishing, subscribing, history, discovery, crash recovery, and errors, and the [Training Guide](docs/Sprint6/02_Training_Guide.md) has hands-on exercises.
 
 **COMTRADE reader and writer.** `code/comtrade.go` reads and writes IEEE COMTRADE `.cfg` and `.dat` files. The tests write a sample file, read it back, and compare the two.
 
@@ -115,16 +136,16 @@ Install the `.vsix` from the Extensions menu and run **BlueFrame SDK: Launch** f
 
 ## Known Problems
 
-* The Python SDK prototype has only been tested against a fake Signal Hub. It has not been run against a real Signal Hub yet.
-* The Go bridge has not been run on Windows.
-* SEL's C# client has not been tested yet. Only a stand-in C# class has been called from Python.
-* A fatal .NET error kills the Python process, like the ctypes transport. Run `.venv/bin/python spike.py` and look at `crash_in_child_exit_code` to see it.
-* The ctypes and cffi transports crash the Python process if the Go client exits or panics, and they hang in fork-based worker pools. ctypes is still the default, so pass `transport="bridge"` to `gs.connect`.
+* A fatal .NET error in SEL's C# client ends the Python process on the C# transport. Use the Go bridge with `auto_restart=True` when a script must survive a client crash. Run `.venv/bin/python spike.py` in `code/pythonnet-spike` and look at `crash_in_child_exit_code` to see the behavior.
+* The frozen ctypes and cffi transports crash the Python process if the Go client exits or panics, and they hang in fork-based worker pools. They are kept for testing only.
+* The fake Signal Hub does not build on Windows because `testhub/main.go` uses `SIGUSR1` and `SIGUSR2`. Run it on Linux and connect to it over the network.
+* Users need the Go toolchain to build the bridge. Prebuilt wheels are recommended future work.
+* Lazy production and connection events are not exposed to Python, and Blueframe interfaces other than Signal Hub (FR11) are not wrapped.
 * Building the VS Code extension is slow because it bundles the 2.5 GB Field SDK archive.
 
 ## Contributing
 
-This repo will eventually be SEL confidential so it should not be open to public contribution.
+The SDK is SEL Confidential and was handed over to SEL, so this repository is not open to public contribution. SEL engineers who maintain the SDK should follow section 8 of the [Training Guide](docs/Sprint6/02_Training_Guide.md) and the [Documentation and Extensibility Plan](docs/Sprint4/04_Documentation_and_Extensibility_Plan.md).
 
 ## Additional Documentation
 
@@ -133,6 +154,13 @@ This repo will eventually be SEL confidential so it should not be open to public
   * [Sprint 3 Report](https://github.com/calebh13/sel-blueframe-sdk/blob/main/Sprints/Sprint_3/Sprint_Report.md)
   * [Sprint 4 Report](https://github.com/calebh13/sel-blueframe-sdk/blob/main/Sprints/Sprint_4/Sprint_Report.md)
   * [Sprint 5 Report](Sprints/Sprint_5/Sprint_Report.md)
+  * [Sprint 6 Report](Sprints/Sprint_6/Sprint_Report.md)
+  * [Final Report](Reports/03_Final_Report.pdf)
+  * [User Manual](docs/Sprint6/01_User_Manual.md)
+  * [Training Guide](docs/Sprint6/02_Training_Guide.md)
+  * [Handover and Deployment](docs/Sprint6/03_Handover_and_Deployment.md)
+  * [Sprint 6 Minutes of Meetings](Sprints/Sprint_6/MoM/)
+  * [Sprint 6 Presentation](Sprints/Sprint_6/Sprint%206%20Presentation.pptx)
   * [Sprint 5 User Guide](docs/Sprint5/01_User_Guide.md)
   * [Sprint 5 Compatibility Matrix](docs/Sprint5/02_Compatibility_Matrix.md)
   * [Sprint 5 Deployment Plan](docs/Sprint5/03_Deployment_Plan.md)
@@ -144,10 +172,10 @@ This repo will eventually be SEL confidential so it should not be open to public
   * [Sprint 4 Prototype Overview](docs/Sprint4/05_Prototype_Overview.md)
   * [Sprint 4 Minutes of Meetings](Sprints/Sprint_4/MoM/)
   * [Project Description](Reports/01_Project_Description.pdf) and [Requirements and Specifications](Reports/02_Requirements_and_Specifications.pdf)
-  * Sprint videos for [Sprint 1](https://youtu.be/a1FaINWTAow), [Sprint 2](https://youtu.be/2cOXRF26fVw), [Sprint 3](https://youtu.be/-EzL6DnFo0w), [Sprint 4](https://www.youtube.com/watch?v=aWu-euDfJv8), and [Sprint 5](https://youtu.be/2oUGGHlFGZo), plus the [Sprint 5 demo recording](docs/PresentationsVideos/sprint_5_demo.mp4)
+  * Sprint videos for [Sprint 1](https://youtu.be/a1FaINWTAow), [Sprint 2](https://youtu.be/2cOXRF26fVw), [Sprint 3](https://youtu.be/-EzL6DnFo0w), [Sprint 4](https://www.youtube.com/watch?v=aWu-euDfJv8), and [Sprint 5](https://youtu.be/2oUGGHlFGZo), and Sprint 6 (the final client demonstration recording, linked in the [Sprint 6 report](Sprints/Sprint_6/Sprint_Report.md)), plus the [Sprint 5 demo recording](docs/PresentationsVideos/sprint_5_demo.mp4)
   * [Python wrapper demo video](https://youtu.be/ylGSQu6aIVY)
   * [Google Drive with Additional Documentation](https://drive.google.com/drive/u/1/folders/1l-EKSdQvaO1z8Cdv-wOVbb2EH3CFL6S-)
 
 ## License
 
-No open-source license is granted. The project is being built for SEL, and the code will move into SEL's confidential repositories, so a `LICENSE.txt` is not included.
+No open-source license is granted. The project is being built for SEL, and the SDK code is in SEL's confidential repositories, so a `LICENSE.txt` is not included.
