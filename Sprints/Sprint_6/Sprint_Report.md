@@ -53,7 +53,7 @@ Here's what went well:
 Here's what we'd like to improve:
    * Sprint 6 issues were recorded on GitHub at the end of the sprint instead of as the work happened.
    * Access to SEL's client and hardware came late, which pushed all real-system testing into the last sprint.
-   * Only one client meeting was held this sprint, and it was informal.
+   * Both Sprint 6 client meetings were informal, and the minutes of the logistics meeting were written after the fact instead of within a day.
 
 Here are changes we plan to implement in the next sprint:
    * This was the final sprint. For SEL: publish wheels with prebuilt bridge binaries so users do not need Go.
