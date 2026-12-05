@@ -1,7 +1,7 @@
 # Sprint 6 Report (Dates from Sprint 11/1 to Sprint 11/30)
 
 ## YouTube link of Sprint 6 Video
-The Sprint 6 video is the recording of the final client demonstration on December 4, 2026, as the assignment allows. Unlisted YouTube link: to be added after the recording is uploaded.
+The Sprint 6 video is the recording of the final client demonstration on December 4, 2026, as the assignment allows. Unlisted YouTube link: https://youtu.be/3Gb1AR_Br4I
 
 ## What's New (User Facing)
  * The Python SDK runs on SEL's C# SignalHub client through Python.NET, with the same Python API as the Go bridge (#61)
